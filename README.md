@@ -5,6 +5,10 @@ questions an operations or commercial team actually asks: which berths are
 full, which cranes are slow, which customers overstay in the yard, which
 services arrive late, and how much money is past due.
 
+![The schema, queries and test suite running against PostgreSQL](docs/preview.gif)
+
+**[Full demo (MP4)](docs/demo.mp4)**
+
 Not a CRUD API. There is no application layer here on purpose. The deliverable
 is the schema, the data, the twenty analytical queries, the views, the stored
 procedure, the indexes with their measured effect, and a test suite that
