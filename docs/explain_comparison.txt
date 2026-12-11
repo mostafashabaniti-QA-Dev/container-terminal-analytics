@@ -1,0 +1,223 @@
+==============================================================================
+EXPLAIN (ANALYZE, BUFFERS) before and after the analytics indexes
+database: portops
+==============================================================================
+
+##############################################################################
+# Q09 daily cargo moves and 7-day moving average
+##############################################################################
+---- AFTER: with indexes
+                                                                                               QUERY PLAN
+---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+ WindowAgg  (cost=62549.68..97587.89 rows=1030315 width=76) (actual time=92.703..92.766 rows=90 loops=1)
+   Buffers: shared hit=76 read=2171
+   ->  Merge Left Join  (cost=62549.68..76981.59 rows=1030315 width=44) (actual time=92.688..92.709 rows=90 loops=1)
+         Merge Cond: (((gs.gs)::date) = dl.day)
+         Buffers: shared hit=76 read=2171
+         ->  Sort  (cost=59.84..62.34 rows=1000 width=8) (actual time=0.041..0.046 rows=90 loops=1)
+               Sort Key: ((gs.gs)::date)
+               Sort Method: quicksort  Memory: 28kB
+               ->  Function Scan on generate_series gs  (cost=0.01..10.01 rows=1000 width=8) (actual time=0.019..0.027 rows=90 loops=1)
+         ->  Sort  (cost=62489.84..63005.00 rows=206063 width=44) (actual time=92.644..92.647 rows=42 loops=1)
+               Sort Key: dl.day
+               Sort Method: quicksort  Memory: 26kB
+               Buffers: shared hit=76 read=2171
+               ->  Subquery Scan on dl  (cost=30796.06..37959.97 rows=206063 width=44) (actual time=92.536..92.625 rows=42 loops=1)
+                     Buffers: shared hit=76 read=2171
+                     ->  HashAggregate  (cost=30796.06..35899.34 rows=206063 width=44) (actual time=92.535..92.620 rows=42 loops=1)
+                           Group Key: (m.moved_at)::date
+                           Planned Partitions: 8  Batches: 1  Memory Usage: 801kB
+                           Buffers: shared hit=76 read=2171
+                           ->  Hash Join  (cost=255.43..17079.99 rows=206063 width=9) (actual time=1.325..70.988 rows=208394 loops=1)
+                                 Hash Cond: (m.container_id = ct.container_id)
+                                 Buffers: shared hit=76 read=2171
+                                 ->  Index Only Scan using container_moves_moved_at_idx on container_moves m  (cost=0.43..15768.63 rows=206063 width=12) (actual time=0.026..38.392 rows=208394 loops=1)
+                                       Index Cond: ((moved_at >= '2026-01-01 02:00:00+02'::timestamp with time zone) AND (moved_at < '2026-04-01 02:00:00+02'::timestamp with time zone))
+                                       Filter: (move_type = ANY ('{discharge,load}'::text[]))
+                                       Rows Removed by Filter: 111099
+                                       Heap Fetches: 0
+                                       Buffers: shared hit=1 read=2171
+                                 ->  Hash  (cost=155.00..155.00 rows=8000 width=9) (actual time=1.275..1.276 rows=8000 loops=1)
+                                       Buckets: 8192  Batches: 1  Memory Usage: 408kB
+                                       Buffers: shared hit=75
+                                       ->  Seq Scan on containers ct  (cost=0.00..155.00 rows=8000 width=9) (actual time=0.007..0.654 rows=8000 loops=1)
+                                             Buffers: shared hit=75
+ Planning:
+   Buffers: shared hit=445 read=5
+ Planning Time: 0.825 ms
+ Execution Time: 93.132 ms
+(37 rows)
+
+
+---- BEFORE: demo indexes dropped
+                                                                                                                  QUERY PLAN
+-----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+ WindowAgg  (cost=51190.22..114549.29 rows=1030315 width=76) (actual time=285.083..295.810 rows=90 loops=1)
+   Buffers: shared hit=5672 read=19387, temp read=488 written=491
+   ->  Merge Left Join  (cost=51190.22..93942.99 rows=1030315 width=44) (actual time=284.876..295.741 rows=90 loops=1)
+         Merge Cond: (((gs.gs)::date) = ((m.moved_at)::date))
+         Buffers: shared hit=5672 read=19387, temp read=488 written=491
+         ->  Sort  (cost=59.84..62.34 rows=1000 width=8) (actual time=0.044..0.050 rows=90 loops=1)
+               Sort Key: ((gs.gs)::date)
+               Sort Method: quicksort  Memory: 28kB
+               ->  Function Scan on generate_series gs  (cost=0.01..10.01 rows=1000 width=8) (actual time=0.018..0.026 rows=90 loops=1)
+         ->  Finalize GroupAggregate  (cost=51130.38..77905.77 rows=206063 width=44) (actual time=284.828..295.670 rows=42 loops=1)
+               Group Key: ((m.moved_at)::date)
+               Buffers: shared hit=5672 read=19387, temp read=488 written=491
+               ->  Gather Merge  (cost=51130.38..73097.63 rows=171720 width=44) (actual time=284.644..295.618 rows=119 loops=1)
+                     Workers Planned: 2
+                     Workers Launched: 2
+                     Buffers: shared hit=5672 read=19387, temp read=488 written=491
+                     ->  Partial GroupAggregate  (cost=50130.36..52276.86 rows=85860 width=44) (actual time=262.402..278.167 rows=40 loops=3)
+                           Group Key: ((m.moved_at)::date)
+                           Buffers: shared hit=5672 read=19387, temp read=488 written=491
+                           ->  Sort  (cost=50130.36..50345.01 rows=85860 width=9) (actual time=261.751..269.855 rows=69465 loops=3)
+                                 Sort Key: ((m.moved_at)::date)
+                                 Sort Method: external merge  Disk: 1248kB
+                                 Buffers: shared hit=5672 read=19387, temp read=488 written=491
+                                 Worker 0:  Sort Method: external merge  Disk: 1352kB
+                                 Worker 1:  Sort Method: external merge  Disk: 1304kB
+                                 ->  Hash Join  (cost=255.00..43094.26 rows=85860 width=9) (actual time=4.269..231.802 rows=69465 loops=3)
+                                       Hash Cond: (m.container_id = ct.container_id)
+                                       Buffers: shared hit=5598 read=19387
+                                       ->  Parallel Seq Scan on container_moves m  (cost=0.00..42399.10 rows=85860 width=12) (actual time=0.042..194.828 rows=69465 loops=3)
+                                             Filter: ((move_type = ANY ('{discharge,load}'::text[])) AND (moved_at >= '2026-01-01 02:00:00+02'::timestamp with time zone) AND (moved_at < '2026-04-01 02:00:00+02'::timestamp with time zone))
+                                             Rows Removed by Filter: 738174
+                                             Buffers: shared hit=5345 read=19387
+                                       ->  Hash  (cost=155.00..155.00 rows=8000 width=9) (actual time=4.185..4.186 rows=8000 loops=3)
+                                             Buckets: 8192  Batches: 1  Memory Usage: 408kB
+                                             Buffers: shared hit=225
+                                             ->  Seq Scan on containers ct  (cost=0.00..155.00 rows=8000 width=9) (actual time=0.006..2.663 rows=8000 loops=3)
+                                                   Buffers: shared hit=225
+ Planning:
+   Buffers: shared hit=384
+ Planning Time: 0.664 ms
+ Execution Time: 296.063 ms
+(41 rows)
+
+
+---- recreating the dropped indexes
+psql:/downloads/container-terminal-analytics/db/migrations/004_analytics_indexes.sql:19: NOTICE:  relation "container_moves_visit_type_idx" already exists, skipping
+psql:/downloads/container-terminal-analytics/db/migrations/004_analytics_indexes.sql:34: NOTICE:  relation "vessel_visits_ata_idx" already exists, skipping
+psql:/downloads/container-terminal-analytics/db/migrations/004_analytics_indexes.sql:37: NOTICE:  relation "berth_allocations_berth_time_idx" already exists, skipping
+psql:/downloads/container-terminal-analytics/db/migrations/004_analytics_indexes.sql:40: NOTICE:  relation "berth_allocations_visit_idx" already exists, skipping
+psql:/downloads/container-terminal-analytics/db/migrations/004_analytics_indexes.sql:43: NOTICE:  relation "crane_assignments_allocation_idx" already exists, skipping
+psql:/downloads/container-terminal-analytics/db/migrations/004_analytics_indexes.sql:47: NOTICE:  relation "crane_assignments_crane_time_idx" already exists, skipping
+psql:/downloads/container-terminal-analytics/db/migrations/004_analytics_indexes.sql:50: NOTICE:  relation "pilot_assignments_visit_idx" already exists, skipping
+psql:/downloads/container-terminal-analytics/db/migrations/004_analytics_indexes.sql:53: NOTICE:  relation "incidents_visit_idx" already exists, skipping
+psql:/downloads/container-terminal-analytics/db/migrations/004_analytics_indexes.sql:56: NOTICE:  relation "bills_of_lading_consignee_idx" already exists, skipping
+psql:/downloads/container-terminal-analytics/db/migrations/004_analytics_indexes.sql:59: NOTICE:  relation "bills_of_lading_shipper_idx" already exists, skipping
+psql:/downloads/container-terminal-analytics/db/migrations/004_analytics_indexes.sql:62: NOTICE:  relation "container_moves_bl_idx" already exists, skipping
+psql:/downloads/container-terminal-analytics/db/migrations/004_analytics_indexes.sql:65: NOTICE:  relation "gate_transactions_container_time_idx" already exists, skipping
+psql:/downloads/container-terminal-analytics/db/migrations/004_analytics_indexes.sql:68: NOTICE:  relation "invoices_customer_issued_idx" already exists, skipping
+psql:/downloads/container-terminal-analytics/db/migrations/004_analytics_indexes.sql:71: NOTICE:  relation "invoice_lines_invoice_idx" already exists, skipping
+psql:/downloads/container-terminal-analytics/db/migrations/004_analytics_indexes.sql:75: NOTICE:  relation "customers_group_idx" already exists, skipping
+psql:/downloads/container-terminal-analytics/db/migrations/004_analytics_indexes.sql:78: NOTICE:  relation "customer_groups_parent_idx" already exists, skipping
+
+
+##############################################################################
+# Selective lookup: one terminal, one month of discharge moves
+##############################################################################
+---- AFTER: with indexes
+                                                                                       QUERY PLAN
+-----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+ Aggregate  (cost=5039.56..5039.57 rows=1 width=48) (actual time=13.678..13.681 rows=1 loops=1)
+   Buffers: shared hit=130 read=596
+   ->  Sort  (cost=4990.70..5002.91 rows=4886 width=13) (actual time=13.078..13.282 rows=5184 loops=1)
+         Sort Key: m.visit_id
+         Sort Method: quicksort  Memory: 395kB
+         Buffers: shared hit=130 read=596
+         ->  Hash Join  (cost=357.39..4691.32 rows=4886 width=13) (actual time=2.436..12.463 rows=5184 loops=1)
+               Hash Cond: (m.container_id = ct.container_id)
+               Buffers: shared hit=127 read=596
+               ->  Hash Join  (cost=102.39..4423.48 rows=4886 width=12) (actual time=1.150..10.270 rows=5184 loops=1)
+                     Hash Cond: (m.visit_id = v.visit_id)
+                     Buffers: shared hit=52 read=596
+                     ->  Index Only Scan using container_moves_moved_at_idx on container_moves m  (cost=0.43..4243.63 rows=29639 width=12) (actual time=0.892..8.295 rows=26509 loops=1)
+                           Index Cond: ((moved_at >= '2026-06-01 03:00:00+03'::timestamp with time zone) AND (moved_at < '2026-07-01 03:00:00+03'::timestamp with time zone))
+                           Filter: (move_type = 'discharge'::text)
+                           Rows Removed by Filter: 60553
+                           Heap Fetches: 0
+                           Buffers: shared hit=1 read=596
+                     ->  Hash  (cost=94.75..94.75 rows=577 width=8) (actual time=0.242..0.243 rows=577 loops=1)
+                           Buckets: 1024  Batches: 1  Memory Usage: 31kB
+                           Buffers: shared hit=51
+                           ->  Seq Scan on vessel_visits v  (cost=0.00..94.75 rows=577 width=8) (actual time=0.008..0.195 rows=577 loops=1)
+                                 Filter: (terminal_id = 6)
+                                 Rows Removed by Filter: 2923
+                                 Buffers: shared hit=51
+               ->  Hash  (cost=155.00..155.00 rows=8000 width=9) (actual time=1.256..1.257 rows=8000 loops=1)
+                     Buckets: 8192  Batches: 1  Memory Usage: 408kB
+                     Buffers: shared hit=75
+                     ->  Seq Scan on containers ct  (cost=0.00..155.00 rows=8000 width=9) (actual time=0.006..0.602 rows=8000 loops=1)
+                           Buffers: shared hit=75
+ Planning:
+   Buffers: shared hit=488 read=8
+ Planning Time: 0.865 ms
+ Execution Time: 13.766 ms
+(34 rows)
+
+
+---- BEFORE: demo indexes dropped
+                                                                                                     QUERY PLAN
+--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+ Aggregate  (cost=44511.49..44511.50 rows=1 width=48) (actual time=143.333..143.916 rows=1 loops=1)
+   Buffers: shared hit=6177 read=19131
+   ->  Gather Merge  (cost=43905.79..44474.85 rows=4886 width=13) (actual time=141.051..143.546 rows=5184 loops=1)
+         Workers Planned: 2
+         Workers Launched: 2
+         Buffers: shared hit=6177 read=19131
+         ->  Sort  (cost=42905.77..42910.86 rows=2036 width=13) (actual time=137.567..137.636 rows=1728 loops=3)
+               Sort Key: m.visit_id
+               Sort Method: quicksort  Memory: 179kB
+               Buffers: shared hit=6177 read=19131
+               Worker 0:  Sort Method: quicksort  Memory: 115kB
+               Worker 1:  Sort Method: quicksort  Memory: 103kB
+               ->  Hash Join  (cost=356.96..42793.87 rows=2036 width=13) (actual time=32.735..136.411 rows=1728 loops=3)
+                     Hash Cond: (m.container_id = ct.container_id)
+                     Buffers: shared hit=6103 read=19131
+                     ->  Hash Join  (cost=101.96..42533.53 rows=2036 width=12) (actual time=28.473..131.325 rows=1728 loops=3)
+                           Hash Cond: (m.visit_id = v.visit_id)
+                           Buffers: shared hit=5850 read=19131
+                           ->  Parallel Seq Scan on container_moves m  (cost=0.00..42399.10 rows=12350 width=12) (actual time=1.651..130.509 rows=8836 loops=3)
+                                 Filter: ((moved_at >= '2026-06-01 03:00:00+03'::timestamp with time zone) AND (moved_at < '2026-07-01 03:00:00+03'::timestamp with time zone) AND (move_type = 'discharge'::text))
+                                 Rows Removed by Filter: 798803
+                                 Buffers: shared hit=5601 read=19131
+                           ->  Hash  (cost=94.75..94.75 rows=577 width=8) (actual time=0.245..0.246 rows=577 loops=3)
+                                 Buckets: 1024  Batches: 1  Memory Usage: 31kB
+                                 Buffers: shared hit=153
+                                 ->  Seq Scan on vessel_visits v  (cost=0.00..94.75 rows=577 width=8) (actual time=0.009..0.195 rows=577 loops=3)
+                                       Filter: (terminal_id = 6)
+                                       Rows Removed by Filter: 2923
+                                       Buffers: shared hit=153
+                     ->  Hash  (cost=155.00..155.00 rows=8000 width=9) (actual time=4.177..4.177 rows=8000 loops=3)
+                           Buckets: 8192  Batches: 1  Memory Usage: 408kB
+                           Buffers: shared hit=225
+                           ->  Seq Scan on containers ct  (cost=0.00..155.00 rows=8000 width=9) (actual time=0.009..1.538 rows=8000 loops=3)
+                                 Buffers: shared hit=225
+ Planning:
+   Buffers: shared hit=417
+ Planning Time: 0.659 ms
+ Execution Time: 144.033 ms
+(38 rows)
+
+
+---- recreating the dropped indexes
+psql:/downloads/container-terminal-analytics/db/migrations/004_analytics_indexes.sql:19: NOTICE:  relation "container_moves_visit_type_idx" already exists, skipping
+psql:/downloads/container-terminal-analytics/db/migrations/004_analytics_indexes.sql:34: NOTICE:  relation "vessel_visits_ata_idx" already exists, skipping
+psql:/downloads/container-terminal-analytics/db/migrations/004_analytics_indexes.sql:37: NOTICE:  relation "berth_allocations_berth_time_idx" already exists, skipping
+psql:/downloads/container-terminal-analytics/db/migrations/004_analytics_indexes.sql:40: NOTICE:  relation "berth_allocations_visit_idx" already exists, skipping
+psql:/downloads/container-terminal-analytics/db/migrations/004_analytics_indexes.sql:43: NOTICE:  relation "crane_assignments_allocation_idx" already exists, skipping
+psql:/downloads/container-terminal-analytics/db/migrations/004_analytics_indexes.sql:47: NOTICE:  relation "crane_assignments_crane_time_idx" already exists, skipping
+psql:/downloads/container-terminal-analytics/db/migrations/004_analytics_indexes.sql:50: NOTICE:  relation "pilot_assignments_visit_idx" already exists, skipping
+psql:/downloads/container-terminal-analytics/db/migrations/004_analytics_indexes.sql:53: NOTICE:  relation "incidents_visit_idx" already exists, skipping
+psql:/downloads/container-terminal-analytics/db/migrations/004_analytics_indexes.sql:56: NOTICE:  relation "bills_of_lading_consignee_idx" already exists, skipping
+psql:/downloads/container-terminal-analytics/db/migrations/004_analytics_indexes.sql:59: NOTICE:  relation "bills_of_lading_shipper_idx" already exists, skipping
+psql:/downloads/container-terminal-analytics/db/migrations/004_analytics_indexes.sql:62: NOTICE:  relation "container_moves_bl_idx" already exists, skipping
+psql:/downloads/container-terminal-analytics/db/migrations/004_analytics_indexes.sql:65: NOTICE:  relation "gate_transactions_container_time_idx" already exists, skipping
+psql:/downloads/container-terminal-analytics/db/migrations/004_analytics_indexes.sql:68: NOTICE:  relation "invoices_customer_issued_idx" already exists, skipping
+psql:/downloads/container-terminal-analytics/db/migrations/004_analytics_indexes.sql:71: NOTICE:  relation "invoice_lines_invoice_idx" already exists, skipping
+psql:/downloads/container-terminal-analytics/db/migrations/004_analytics_indexes.sql:75: NOTICE:  relation "customers_group_idx" already exists, skipping
+psql:/downloads/container-terminal-analytics/db/migrations/004_analytics_indexes.sql:78: NOTICE:  relation "customer_groups_parent_idx" already exists, skipping
+
+All demo indexes are back in place.

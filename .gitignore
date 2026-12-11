@@ -1,0 +1,19 @@
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+
+# Generated Graphviz output is kept; intermediate renders are not
+*.png.tmp
+
+# Local database dumps
+*.dump
+*.sql.gz
+*.backup
+
+# Editors
+.idea/
+.vscode/
+*.swp
+.DS_Store

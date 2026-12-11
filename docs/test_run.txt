@@ -1,0 +1,60 @@
+Testing database: dbname=portops
+
+Schema shape
+  ok    25 tables in the public schema
+  ok    at least 40 foreign keys
+  ok    at least 60 check constraints
+  ok    every table has a primary key
+  ok    5 reporting views
+  ok    metric functions and the billing procedure exist
+  ok    analytics indexes are in place
+
+Data integrity
+  ok    enough moves and calls to be worth analysing
+  ok    no call departs before it arrives
+  ok    every move falls inside its call window
+  ok    every gate-out is preceded by a discharge
+  ok    container dwell is never negative
+  ok    every invoice has a positive total
+  ok    container numbers are unique
+
+Analytical queries
+  ok    Q01 monthly throughput: running totals and shares
+  ok    Q02 month-over-month growth signs agree
+  ok    Q03 top-10 concentration matches an independent aggregate
+  ok    Q04 turnaround percentiles are ordered and cover every call
+  ok    Q05 crane ranking restarts per terminal
+  ok    Q06 call intervals respect HAVING and ordering
+  ok    Q07 dwell percentiles are ordered
+  ok    Q08 overstay exposure is above the free-time threshold
+  ok    Q09 moving average verified against a hand calculation
+  ok    Q10 recursive rollup equals the direct sum
+  ok    Q11 overlap audit matches an independent count
+  ok    Q12 delay attribution matches the incident table
+  ok    Q13 at most three pilots per month
+  ok    Q14 punctuality ranking is ordered
+  ok    Q15 carrier pivot adds up
+  ok    Q16 ageing buckets accumulate to 100%
+  ok    Q17 berth occupancy is in range and ranked
+  ok    Q18 peak month verified for every terminal
+  ok    Q19 yard block shares total 100%
+  ok    Q20 late-arrival streaks reproduced independently
+
+Functions and procedure
+  ok    fn_teu_handled matches a direct aggregate
+  ok    fn_berth_occupancy_pct is bounded and handles an empty window
+  ok    fn_dwell_days agrees with the dwell view
+  ok    sp_issue_invoice writes a header and priced lines
+  ok    sp_issue_invoice refuses a period with nothing to bill
+
+Constraints actually bite
+  ok    a gate move cannot carry a quay crane
+  ok    a call cannot depart before it arrives
+  ok    a container cannot be worth three TEU
+  ok    a bill of lading cannot have the same shipper and consignee
+  ok    a voyage number cannot repeat for the same ship
+  ok    a berth allocation must end after it starts
+
+========================================================================
+45/45 checks passed
+========================================================================
